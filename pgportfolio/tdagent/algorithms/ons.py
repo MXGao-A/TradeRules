@@ -24,8 +24,8 @@ class ONS(TDAgent):
 
     def init_portfolio(self, X):
         m = X.size
-        self.A = np.mat(np.eye(m))
-        self.b = np.mat(np.zeros(m)).T
+        self.A = np.asmatrix(np.eye(m))
+        self.b = np.asmatrix(np.zeros(m)).T
 
 
     def decide_by_history(self, x, last_b):
@@ -38,7 +38,7 @@ class ONS(TDAgent):
             self.init_portfolio(x)
 
         # calculate gradient
-        grad = np.mat(x / np.dot(last_b, x)).T
+        grad = np.asmatrix(x / np.dot(last_b, x)).T
         # update A
         self.A += grad * grad.T
         # update b

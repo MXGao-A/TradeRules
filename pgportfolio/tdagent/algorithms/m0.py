@@ -3,16 +3,18 @@ import numpy as np
 
 
 class M0(TDAgent):
-    """ Constant rebalanced portfolio = use fixed weights all the time. Uniform weights are commonly used as a benchmark.
+    """ M0 (Borodin, El-Yaniv and Gogan, 2000): a Krichevsky-Trofimov style
+    predictor. ``C[i]`` counts the periods in which asset ``i`` had the highest
+    price relative; the weights are ``(C + beta) / (m * beta + sum(C))``.
 
     Reference:
-        T. Cover. Universal Portfolios, 1991.
-        http://www-isl.stanford.edu/~cover/papers/paper93.pdf
+        A. Borodin, R. El-Yaniv, V. Gogan. On the competitive theory and
+        practice of portfolio selection, LATIN 2000.
     """
 
     def __init__(self, beta=0.5, C=None):
         """
-        :params b: Constant rebalanced portfolio weights. Default is uniform.
+        :param beta: prior count added to every asset.
         """
         super(M0, self).__init__()
         self.beta = beta
@@ -23,9 +25,11 @@ class M0(TDAgent):
         m = x.size
         if self.C is None:
             self.C = np.zeros((m,1))
+        # count the latest period first, then predict: the weights for the next
+        # period use every relative seen so far (the original order left the
+        # most recent one out, i.e. traded on one-period-stale counts)
+        self.C[np.argmax(x)] += 1
         b = (self.C + self.beta) / (m * self.beta + np.ones((1,m)).dot(self.C))
-        max_ind = np.argmax(x)
-        self.C[max_ind] += 1
 
         return b.ravel()
 

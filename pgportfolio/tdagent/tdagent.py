@@ -1,7 +1,5 @@
 from __future__ import absolute_import
 import numpy as np
-import logging
-from scipy.optimize import minimize
 from scipy.spatial.distance import cdist, euclidean
 
 class TDAgent(object):
@@ -17,11 +15,6 @@ class TDAgent(object):
         self.history = history
         self.cum_ret = cum_ret
         self.last_b = last_b
-
-    @property
-    def agent(self):
-        return self._agent
-
 
     def decide_by_history(self, x, last_b):
         '''calculate new portfolio weight vector.
@@ -41,32 +34,28 @@ class TDAgent(object):
             last_rpv = x #if it has already been processed just return x
         return last_rpv
 
-    def get_first_history(self, x):
-        '''get history in first period
-        :param x: input matrix
-        '''
-        if x.ndim == 3:
-            first = x[0,:,:] # array size (#assets, #periods)
-
-        #return (#periods, #assets) for convention
-        return first.T
-
     def record_history(self, x):
-        nx = self.get_last_rpv(x)
-        nx = np.reshape(nx, (1,nx.size))
-        if self.history is None:
-            #self.history = self.get_first_history(x)
-            self.history = nx
-        else:
-            self.history = np.vstack((self.history, nx))
+        """Append the latest price relative to ``self.history`` (periods x assets).
+
+        The rows live in a buffer that grows geometrically, so recording T
+        periods costs O(T) instead of the O(T^2) of repeated ``np.vstack``.
+        """
+        nx = np.asarray(self.get_last_rpv(x), dtype=float).ravel()
+        buf = getattr(self, '_history_buf', None)
+        n = 0 if self.history is None else self.history.shape[0]
+        if buf is None or buf.shape[1] != nx.size or n >= buf.shape[0] or \
+                (self.history is not None and not np.shares_memory(buf, self.history)):
+            new_buf = np.empty((max(256, 2 * n + 1), nx.size))
+            if n:
+                new_buf[:n] = self.history
+            buf = self._history_buf = new_buf
+        buf[n] = nx
+        self.history = buf[:n + 1]
 
     def get_close(self):
-        '''get close data from relative price
-        :param x: relative price data
-        '''
+        '''Price paths implied by the recorded relatives (first row = 1).'''
         close = np.ones(self.history.shape)
-        for i in range(1,self.history.shape[0]):
-            close[i,:] = close[i-1] * self.history[i,:]
+        close[1:] = np.cumprod(self.history[1:], axis=0)
         return close
 
     def simplex_proj(self, y):
@@ -89,48 +78,6 @@ class TDAgent(object):
 
         return np.maximum(0, y-tmax)
 
-    def get_last_return(self, last_b):
-        '''Caulate daily retrun. No need to calculate transaction cost there.
-        '''
-        last_x = self.history[-1,:]
-        self.ret = last_b * last_x #element-wise
-        return np.squeeze(self.ret)
-
-    def cal_cum_ret(self, ret):
-        '''Calculate the cumulative return.
-        :param ret: newest retrun
-        '''
-        if self.cum_ret is None:
-            self.cum_ret = ret
-        else:
-            self.cum_ret = self.cum_ret * ret #element-wise
-        return self.cum_ret
-
-    def find_bcrp(self, X, max_leverage=1):
-        x_0 = max_leverage * np.ones(X.shape[1]) / np.float(X.shape[1])
-        objective = lambda b: -np.prod(np.dot(X, b))
-        cons = ({'type': 'eq', 'fun': lambda b: max_leverage - np.sum(b, axis=0)},)
-        bnds = [(0., max_leverage)]*len(x_0)
-        while True:
-            res = minimize(objective, x_0, bounds=bnds, constraints=cons, method='slsqp')
-            eps = 1e-7
-            if (res.x < 0-eps).any() or (res.x > max_leverage+eps).any():
-                X = X + np.random.randn(1)[0] * 1e-5
-                logging.debug('Optimal weights not found, trying again...')
-                continue
-            elif res.success:
-                break
-            else:
-                if np.isnan(res.x).any():
-                    logging.warning('Solution does not exist, use uniform portfolio weight vector.')
-                    res.x = np.ones(X.shape[1]) / X.shape[1]
-                else:
-                    logging.warning('Converged but not successfully.')
-                break
-
-        return res.x
-
-
     def euclidean_proj_simplex(self, v, s=1):
         '''Compute the Euclidean projection on a positive simplex
         :param v: n-dimensional vector to project
@@ -144,7 +91,7 @@ class TDAgent(object):
 
         n, = v.shape # raise ValueError if v is not 1D
         # check if already on the simplex
-        if v.sum() == s and np.alltrue( v>= 0):
+        if v.sum() == s and np.all(v >= 0):
             return v
 
         # get the array of cumulaive sums of a sorted copy of v
@@ -185,56 +132,3 @@ class TDAgent(object):
                 return y1
 
             y = y1
-
-    def corn_expert(self, data, w, c):
-        '''
-        :param w: window sze
-        :param c: correlation coefficient threshold
-        '''
-        T, N = data.shape
-        m = 0
-        histdata = np.zeros((T,N))
-
-        if T <= w+1:
-            '''use uniform portfolio weight vector'''
-            return np.ones(N) / N
-
-        if w==0:
-            histdata = data[:T,:]
-            m = T
-        else:
-            for i in np.arange(w, T):
-                d1 = data[i-w:i,:]
-                d2 = data[T-w:T,:]
-                datacorr = np.corrcoef(d1,d2)[0,1]
-
-                if datacorr >= c:
-                    m += 1
-                    histdata[m,:] = data[i-1,:] #minus one to avoid out of bounds issue
-
-        if m==0:
-            return np.ones(N) / N
-
-        #sqp according to OLPS implementation
-        x_0 = np.ones((1,N)) / N
-        objective = lambda b: -np.prod(np.dot(histdata, b))
-        cons = ({'type': 'eq', 'fun': lambda b: 1-np.sum(b, axis=0)},)
-        bnds = [(0.,1)]*N
-        while True:
-            res = minimize(objective, x_0, bounds=bnds, constraints=cons, method='slsqp')
-            eps = 1e-7
-            if (res.x < 0-eps).any() or (res.x > 1+eps).any():
-                data += np.random.randn(1)[0] * 1e-5
-                logging.debug('Optimal portfolio weight vector not found, trying again...')
-                continue
-            elif res.success:
-                break
-            else:
-                if np.isnan(res.x).any():
-                    logging.warning('Solution does not exist, use uniform pwv')
-                    res.x = np.ones(N) / N
-                else:
-                    logging.warning('Converged but not successfully.')
-                break
-
-        return res.x

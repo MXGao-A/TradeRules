@@ -40,7 +40,7 @@ class CWMR_STD(TDAgent):
         if self.sigma is None:
             self.init_portfolio(x)
         # initialize
-        m = len(x)
+        m = x.size  # number of assets (len(x) is 1 here: x was reshaped to (1, m))
         mu = np.matrix(last_b).T
         sigma = self.sigma
         theta = self.theta
@@ -74,9 +74,15 @@ class CWMR_STD(TDAgent):
 
         a,b,c = a[0,0], b[0,0], c[0,0]
 
-        lam = np.amax([0,
-                  (-b + sqrt(b**2 - 4 * a * c)) / (2. * a),
-                  (-b - sqrt(b**2 - 4 * a * c)) / (2. * a)])
+        disc = b**2 - 4 * a * c
+        if a == 0 or disc < 0:
+            # no real root: the constraint cannot be met, skip the update
+            # (unguarded, sqrt of a negative number gave NaN weights)
+            lam = 0.
+        else:
+            lam = np.amax([0,
+                      (-b + sqrt(disc)) / (2. * a),
+                      (-b - sqrt(disc)) / (2. * a)])
         # bound it due to numerical problems
         lam = np.minimum(lam, 1E+7)
 

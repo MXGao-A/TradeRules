@@ -1,6 +1,5 @@
 from ..tdagent import TDAgent
 import numpy as np
-from scipy.optimize import minimize
 
 class MinVar(TDAgent):
     """ Minimum Variance Portfolio strategy.
@@ -44,41 +43,75 @@ class MinVar(TDAgent):
         
         # Only optimize if we have enough history
         if len(self.history_matrix) >= 2:  # Need at least 2 periods to calculate covariance
-            try:
-                # Calculate optimal weights using minimum variance optimization
-                self.b = self.optimize_min_variance(self.history_matrix)
-            except Exception as e:
-                # If optimization fails, keep the previous weights
-                print(f"Optimization failed: {e}")
-                pass
+            weights = self.optimize_min_variance(self.history_matrix)
+            # If the optimisation did not converge, keep the previous weights
+            if weights is not None:
+                self.b = weights
         
         return self.b
     
     def optimize_min_variance(self, returns):
-        """ Find weights that minimize portfolio variance.
-        :param returns: Matrix of historical returns
-        :returns: Optimal portfolio weights
+        """ Long-only weights that minimise the portfolio variance under a
+        Ledoit-Wolf shrunk covariance matrix.
+
+        With a 30-day window and more than 30 assets the sample covariance is
+        singular, so the plain minimum-variance problem has no unique solution
+        and the optimiser jumps between corners of the simplex from one day to
+        the next (on the CSI 100 universe: >150% daily turnover). Shrinking
+        the correlations towards zero (Ledoit-Wolf intensity) makes the
+        problem well posed and leaves it nearly unchanged when there is
+        enough data.
+        :param returns: matrix of historical price relatives (periods x assets)
+        :returns: optimal weights, or None if the problem cannot be solved
         """
-        n_assets = returns.shape[1]
-        
-        # Calculate the covariance matrix
-        cov_matrix = np.cov(returns.T)
-        
-        # Initial guess: equal weights
-        x0 = np.ones(n_assets) / n_assets
-        
-        # Objective function: minimize portfolio variance
-        def portfolio_variance(weights):
-            return np.dot(weights.T, np.dot(cov_matrix, weights))
-        
-        # Constraints: weights sum to 1
-        constraints = ({'type': 'eq', 'fun': lambda x: np.sum(x) - 1})
-        
-        # Bounds: no short selling (weights between 0 and 1)
-        bounds = tuple((0, 1) for _ in range(n_assets))
-        
-        # Minimize the objective function
-        result = minimize(portfolio_variance, x0, method='SLSQP', bounds=bounds, constraints=constraints)
-        
-        # Return the optimal weights
-        return result.x
+        returns = np.asarray(returns, dtype=float)
+        # an asset whose price did not move at all in the window (suspended,
+        # or not listed yet: its relatives are filled with 1) is not riskless,
+        # it is unobserved; it gets no weight
+        active = np.var(returns, axis=0) > 1e-12
+        if active.sum() == 0:
+            return None
+        cov = shrunk_cov(returns[:, active])
+        # rescale so the objective is O(1): daily variances are ~1e-4, below
+        # the solver's default tolerances; the minimiser is unchanged
+        scale = np.trace(cov) / cov.shape[0]
+        if not np.isfinite(scale) or scale <= 0:
+            return None
+        w = min_variance_weights(cov / scale)
+        if w is None:
+            return None
+        weights = np.zeros(returns.shape[1])
+        weights[active] = w
+        return weights
+
+
+def shrunk_cov(returns):
+    """Sample covariance shrunk towards its own diagonal, with the
+    Ledoit-Wolf (2004) estimate of the optimal intensity (only the
+    correlations are shrunk; every asset keeps its sample variance)."""
+    X = np.asarray(returns, dtype=float)
+    T, N = X.shape
+    X = X - X.mean(axis=0)
+    S = X.T.dot(X) / T
+    D = np.diag(np.diag(S))
+    d2 = np.sum((S - D) ** 2)
+    if d2 <= 0:
+        return S
+    sq = np.sum(X ** 2, axis=1)
+    b2 = (np.sum(sq ** 2 - np.sum(X ** 4, axis=1)) / T - d2) / T
+    delta = min(max(b2 / d2, 0.0), 1.0)
+    return delta * D + (1.0 - delta) * S
+
+
+def min_variance_weights(cov):
+    """argmin b' cov b subject to b >= 0, sum(b) = 1 (quadratic program)."""
+    from cvxopt import matrix, solvers
+    n = cov.shape[0]
+    sol = solvers.qp(matrix(2.0 * cov), matrix(np.zeros(n)), matrix(-np.eye(n)), matrix(np.zeros(n)),
+                     matrix(np.ones((1, n))), matrix(1.0), options={'show_progress': False})
+    if sol['status'] != 'optimal':
+        return None
+    w = np.clip(np.ravel(sol['x']), 0.0, None)
+    if not np.all(np.isfinite(w)) or w.sum() <= 0:
+        return None
+    return w / w.sum()

@@ -34,7 +34,7 @@ class CWMR_VAR(TDAgent):
         if self.sigma is None:
             self.init_portfolio(x)
         # initialize
-        m = len(x)
+        m = x.size  # number of assets (len(x) is 1 here: x was reshaped to (1, m))
         mu = np.matrix(last_b).T
         sigma = self.sigma
         theta = self.theta
@@ -59,3 +59,28 @@ class CWMR_VAR(TDAgent):
 
         return np.ravel(mu)
 
+    def update(self, x, x_upper, mu, sigma, M, V, theta, eps):
+        # Closed-form CWMR-Var step (Li et al. 2013, Proposition 1), written in the
+        # same log-return form as CWMR_STD.update. lambda is the largest root of
+        # a*lam^2 + b*lam + c = 0, clipped at zero.
+        foo = (V - x_upper * x.T * np.sum(sigma, axis=1)) / M**2
+        a = 2 * theta * V * foo
+        b = foo + 2 * theta * V * (eps - log(M))
+        c = eps - log(M) - theta * V
+
+        a, b, c = a[0, 0], b[0, 0], c[0, 0]
+
+        disc = b**2 - 4 * a * c
+        if a == 0 or disc < 0:
+            lam = 0.
+        else:
+            lam = np.amax([0,
+                           (-b + sqrt(disc)) / (2. * a),
+                           (-b - sqrt(disc)) / (2. * a)])
+        # bound it due to numerical problems
+        lam = np.minimum(lam, 1E+7)
+
+        # update mu and sigma
+        mu = mu - lam * sigma * (x - x_upper) / M
+        sigma = inv(inv(sigma) + 2 * lam * theta * diag(x)**2)
+        return mu, sigma

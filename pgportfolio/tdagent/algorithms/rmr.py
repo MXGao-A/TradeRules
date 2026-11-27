@@ -29,7 +29,8 @@ class RMR(TDAgent):
         if t1 < W+2:
             x_t1 = data[t1-1, :]
         else:
-            x_t1 = self.l1_median_VaZh(data_close[(t1-W):(t1-1),:]) / data_close[t1-1,:]
+            # last W closes, including the latest one (row t1-1)
+            x_t1 = self.l1_median_VaZh(data_close[(t1-W):t1,:]) / data_close[t1-1,:]
 
         if np.linalg.norm(x_t1 - x_t1.mean())**2 == 0:
             tao = 0
