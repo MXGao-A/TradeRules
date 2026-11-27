@@ -174,8 +174,8 @@ def apply_tradability(b, drifted, member, traded):
 
 def run_backtest(algorithm, relatives: np.ndarray, window: int = 10, cost_bps: float = 0.0,
                  name: str = "", delay: int = 0, start: int | None = None,
-                 members: np.ndarray | None = None, traded: np.ndarray | None = None
-                 ) -> BacktestResult:
+                 members: np.ndarray | None = None, traded: np.ndarray | None = None,
+                 warmup: int | None = None) -> BacktestResult:
     """Run one algorithm over a ``(T, N)`` array of price relatives.
 
     ``algorithm`` is a ``pgportfolio.tdagent.TDAgent``. For period ``t`` it is
@@ -183,8 +183,15 @@ def run_backtest(algorithm, relatives: np.ndarray, window: int = 10, cost_bps: f
     ``(1, N, window)``, and the weights it proposed at the previous step. It is
     called once per period, in order, so stateful rules see every relative
     exactly once. Trading covers ``relatives[start:]`` (default
-    ``start = window + delay``). An exception or an invalid weight vector
-    aborts the run; it is never replaced by a default portfolio.
+    ``start = window + delay``). Before ``start`` the rule is called on the
+    preceding periods without trading (warm-up); ``warmup`` caps how many
+    (default: all available). An exception or an invalid weight vector aborts
+    the run; it is never replaced by a default portfolio.
+
+    A rule whose class sets ``buy_and_hold = True`` (UBAH) never rebalances:
+    after the first trade it keeps the drifted book. (Without this, a delayed
+    UBAH would rebalance every day back to holdings that had drifted with
+    one-day-stale prices.)
     """
     relatives = np.asarray(relatives, dtype=float)
     n_periods, n_assets = relatives.shape
@@ -211,7 +218,9 @@ def run_backtest(algorithm, relatives: np.ndarray, window: int = 10, cost_bps: f
 
     started = time.time()
     # warm-up calls: let stateful rules see relatives[:start - delay] in order
-    for t in range(first, start):
+    warm_from = first if warmup is None else max(first, start - int(warmup))
+    hold = bool(getattr(algorithm, "buy_and_hold", False))
+    for t in range(warm_from, start):
         history = relatives[t - delay - window:t - delay].T[None, :, :]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -223,6 +232,8 @@ def run_backtest(algorithm, relatives: np.ndarray, window: int = 10, cost_bps: f
             warnings.simplefilter("ignore")                     # np.matrix deprecation, 0/0 in Anticor
             b = algorithm.decide_by_history(history.copy(), last_target.copy())
         b = proposal = check_weights(b, n_assets)
+        if hold and drifted.sum() > 0.0:
+            b = drifted.copy()
         if masked:
             b, fell_back = apply_tradability(b, drifted, members[t], traded[t])
             n_fallback += int(fell_back)
@@ -265,7 +276,7 @@ def make_algorithm(name: str, relatives: np.ndarray, window: int = 10, start: in
 
 def run_all(relatives: np.ndarray, algorithms=None, window: int = 10, cost_bps: float = 0.0,
             seed: int = 0, verbose: bool = True, delay: int = 0, start: int | None = None,
-            members=None, traded=None):
+            members=None, traded=None, warmup: int | None = None):
     """Run several algorithms on the same data and the same trading dates.
 
     Returns ``(results, failures)``: a dict of ``BacktestResult`` and a dict
@@ -285,7 +296,8 @@ def run_all(relatives: np.ndarray, algorithms=None, window: int = 10, cost_bps: 
         try:
             algo = make_algorithm(name, relatives, window, start)
             result = run_backtest(algo, relatives, window=window, cost_bps=cost_bps, name=name,
-                                  delay=delay, start=start, members=members, traded=traded)
+                                  delay=delay, start=start, members=members, traded=traded,
+                                  warmup=warmup)
         except Exception as exc:
             failures[name] = f"{type(exc).__name__}: {exc}"
             if verbose:

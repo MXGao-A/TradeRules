@@ -13,3 +13,6 @@ venv/
 
 # Downloaded price panels (Yahoo Finance cache) -- not redistributed
 data/cache/
+
+# Scratch output of ad-hoc runs
+/tmp/

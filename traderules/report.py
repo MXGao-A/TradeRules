@@ -62,6 +62,62 @@ def summary_table(results: dict, benchmark=None) -> pd.DataFrame:
     return table.sort_values("Total Return", ascending=False, kind="stable").reset_index(drop=True)
 
 
+SPLIT_METRICS = [("annualized_return", "Ann. Return"), ("sharpe_ratio", "Sharpe"),
+                 ("max_drawdown", "Max DD"), ("avg_turnover", "Turnover/day")]
+
+
+def split_table(results: dict, k: int, benchmark=None) -> pd.DataFrame:
+    """In-sample / out-of-sample metrics from one causal run.
+
+    ``k`` is the index of the last in-sample wealth value: the in-sample curve
+    is ``pv[:k+1]``, the out-of-sample curve ``pv[k:]`` (re-based to 1). The
+    rules are online and their parameters fixed in advance, so the
+    out-of-sample part is untouched by anything fitted to it; the only choice
+    made on the in-sample part is which rule to pick
+    (``table.attrs["selected"]``: best in-sample Sharpe among non-hindsight
+    rules).
+    """
+    from .metrics import performance_metrics
+
+    def block(pv, turnover):
+        out = performance_metrics(pv)
+        out["avg_turnover"] = float(np.mean(turnover)) if len(turnover) else 0.0
+        return out
+
+    rows = []
+    curves = {n: (r.portfolio_values, r.turnover) for n, r in results.items()}
+    if benchmark is not None:
+        curves[f"{benchmark[0]} (index)"] = (benchmark[1], np.zeros(len(benchmark[1]) - 1))
+    for name, (pv, turnover) in curves.items():
+        spec = ALGORITHMS.get(name)
+        ins = block(pv[:k + 1], turnover[:k])
+        oos = block(pv[k:] / pv[k], turnover[k:])
+        row = {"Algorithm": name, "Family": spec.family if spec else "Index",
+               "Hindsight": bool(spec.hindsight) if spec else False}
+        for key, label in SPLIT_METRICS:
+            row[f"IS {label}"] = ins[key]
+        for key, label in SPLIT_METRICS:
+            row[f"OOS {label}"] = oos[key]
+        rows.append(row)
+    table = pd.DataFrame(rows)
+    tradable = table[(table["Family"] != "Index") & ~table["Hindsight"]]
+    selected = tradable.loc[tradable["IS Sharpe"].idxmax(), "Algorithm"] if len(tradable) else None
+    table = table.sort_values("IS Sharpe", ascending=False, kind="stable").reset_index(drop=True)
+    table.attrs["selected"] = selected
+    return table
+
+
+def format_split_table(table: pd.DataFrame) -> str:
+    out = table.copy()
+    for col in out.columns:
+        if col.endswith(("Ann. Return", "Max DD", "Turnover/day")):
+            out[col] = out[col].map(lambda v: f"{v:.2%}")
+        elif col.endswith("Sharpe"):
+            out[col] = out[col].map(lambda v: f"{v:.2f}")
+    out["Hindsight"] = out["Hindsight"].map(lambda v: "yes" if v else "")
+    return out.to_string(index=False)
+
+
 def format_table(table: pd.DataFrame) -> str:
     """Plain-text rendering with percentages."""
     out = table.copy()
@@ -85,7 +141,8 @@ def _style_axes(ax):
     ax.set_axisbelow(True)
 
 
-def plot_portfolio_values(results: dict, path: str, title: str, dates=None, benchmark=None) -> None:
+def plot_portfolio_values(results: dict, path: str, title: str, dates=None, benchmark=None,
+                          split_at=None) -> None:
     """Wealth curves as small multiples by algorithm family, shared log scale.
 
     Equal-weight CRP is drawn in grey in every panel as the common reference,
@@ -118,6 +175,8 @@ def plot_portfolio_values(results: dict, path: str, title: str, dates=None, benc
             pv = results[name].portfolio_values
             ax.plot(x, pv, color=color, linewidth=1.6, label=f"{name}  {pv[-1]:.2f}", zorder=3)
         ax.axhline(1.0, color=AXIS, linewidth=1.0, zorder=1)
+        if split_at is not None:
+            ax.axvline(x[split_at], color=INK_2, linewidth=0.9, linestyle=(0, (2, 2)), zorder=1)
         ax.set_yscale("log")
         ax.set_title(panel_title, loc="left", fontsize=11, color=INK)
         legend = ax.legend(loc="upper left", fontsize=8.5, frameon=False, ncol=2,
@@ -135,8 +194,12 @@ def plot_portfolio_values(results: dict, path: str, title: str, dates=None, benc
     all_pv = np.concatenate([r.portfolio_values for r in results.values()]
                             + ([benchmark[1]] if benchmark is not None else []))
     lo, hi = all_pv.min(), all_pv.max()
-    ticks = [t for t in (0.1, 0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5, 7, 10, 20, 50, 100)
-             if lo * 0.9 <= t <= hi * 1.6]
+    if hi / lo > 50:   # wide range: one tick per decade
+        ticks = [10.0 ** k for k in range(int(np.floor(np.log10(lo * 0.9))), int(np.ceil(np.log10(hi * 1.6))) + 1)
+                 if lo * 0.9 <= 10.0 ** k <= hi * 1.6]
+    else:
+        ticks = [t for t in (0.1, 0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5, 7, 10, 20, 50, 100)
+                 if lo * 0.9 <= t <= hi * 1.6]
     for ax in axes.ravel()[:len(panels)]:
         ax.set_ylim(lo * 0.9, hi * 1.6)
         ax.yaxis.set_major_locator(FixedLocator(ticks))
@@ -197,7 +260,7 @@ def plot_performance_metrics(results: dict, path: str, title: str) -> None:
 
 
 def save_report(results: dict, failures: dict, out_dir: str, name: str, meta: dict, dates=None,
-                benchmark=None):
+                benchmark=None, split=None):
     """Write the table (CSV), metrics and run metadata (JSON), wealth curves (CSV) and plots."""
     os.makedirs(out_dir, exist_ok=True)
     table = summary_table(results, benchmark)
@@ -212,6 +275,13 @@ def save_report(results: dict, failures: dict, out_dir: str, name: str, meta: di
     }
     if benchmark is not None:
         detailed["benchmark"] = {"name": benchmark[0], "metrics": {k: float(v) for k, v in benchmark[2].items()}}
+    split_at = None
+    if split is not None:
+        split.to_csv(os.path.join(out_dir, f"in_vs_out_of_sample_{name}.csv"), index=False, float_format="%.6f")
+        detailed["in_vs_out_of_sample"] = split.drop(columns=["Family", "Hindsight"]).set_index(
+            "Algorithm").to_dict(orient="index")
+        if dates is not None and "split" in meta:
+            split_at = int(pd.DatetimeIndex(dates).searchsorted(pd.Timestamp(meta["split"]["out_of_sample"][0]))) - 1
     with open(os.path.join(out_dir, f"detailed_results_{name}.json"), "w") as f:
         json.dump(detailed, f, indent=2)
 
@@ -225,10 +295,14 @@ def save_report(results: dict, failures: dict, out_dir: str, name: str, meta: di
 
     period = f"{meta.get('start', '')} to {meta.get('end', '')}"
     cost = meta.get("cost_bps", 0)
-    subtitle = (f"{meta.get('label', name)}, {period}, {meta.get('n_assets')} assets, "
+    segs = meta.get("segments") or []
+    size = (f"~{np.mean([g['n_assets'] for g in segs]):.0f} stocks per year" if len(segs) > 1
+            else f"{meta.get('n_assets')} assets")
+    subtitle = (f"{meta.get('label', name)}, {period}, {size}, "
                 f"delay {meta.get('delay', 0)}, cost {cost:g} bps")
     plot_portfolio_values(results, os.path.join(out_dir, f"portfolio_values_{name}.png"),
-                          f"Wealth curves: {subtitle}", dates=dates, benchmark=benchmark)
+                          f"Wealth curves: {subtitle}", dates=dates, benchmark=benchmark,
+                          split_at=split_at)
     plot_performance_metrics(results, os.path.join(out_dir, f"performance_metrics_{name}.png"),
                              f"Performance metrics: {subtitle}")
     return table

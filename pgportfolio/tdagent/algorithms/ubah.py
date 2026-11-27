@@ -3,6 +3,7 @@ import numpy as np
 
 class UBAH(TDAgent):
     '''Uniform buy and hold: equal weights at the start, never rebalanced.'''
+    buy_and_hold = True   # tells the backtest engine to keep the drifted book
 
     def __init__(self, b = None):
         super(UBAH, self).__init__()

@@ -8,7 +8,8 @@ Offline, bundled synthetic panel (the default; no edge exists by construction)::
 China A-shares from the Qlib dataset (point-in-time CSI 100 universe,
 benchmark CSI 300; run ``python scripts/download_qlib_data.py`` once)::
 
-    python run_backtest.py --dataset csi100 --start 2017-01-01 --end 2020-09-25 --cost-bps 10
+    python run_backtest.py --dataset csi300 --start 2010-01-01 --end 2020-09-25 \
+        --split 2016-01-01 --cost-bps 10
 
 US universes from Yahoo Finance (needs network access; static ticker lists)::
 
@@ -37,7 +38,7 @@ sys.path.insert(0, REPO_ROOT)
 from traderules import data as td
 from traderules.engine import ALGORITHMS, DEFAULT_ALGORITHMS, chain_results, run_all
 from traderules.metrics import performance_metrics
-from traderules.report import format_table, save_report
+from traderules.report import format_split_table, format_table, save_report, split_table
 from traderules.universes import DEFAULT_PERIODS, UNIVERSES
 
 QLIB_MARKETS = ["csi100", "csi300", "csi500"]
@@ -67,6 +68,12 @@ def parse_args(argv=None):
                    help="days between the last price a decision uses and the close it trades at (default 1)")
     p.add_argument("--cost-bps", type=float, default=0.0,
                    help="proportional cost in basis points of traded value, buys and sells (default 0)")
+    p.add_argument("--warmup", type=int, default=250,
+                   help="periods each rule is fed before its first trade, without trading (default 250; "
+                        "with --universe yearly every year starts a fresh rule)")
+    p.add_argument("--split", help="first out-of-sample date (YYYY-MM-DD): metrics are reported separately "
+                                   "before and after it, and the tradable rule with the best in-sample Sharpe "
+                                   "is named as the selected rule")
     p.add_argument("--seed", type=int, default=0, help="seed for the sampling in UP")
     p.add_argument("--refresh", action="store_true", help="ignore the Yahoo price cache")
     p.add_argument("--out", help="output folder (default results/<name>)")
@@ -80,7 +87,7 @@ def first_index_on_or_after(dates: pd.DatetimeIndex, day) -> int:
 
 def load_inputs(args):
     """Return (name, label, source, relatives, members, traded, bench_rel)."""
-    warm = args.window + args.delay + 1
+    warm = args.window + args.delay + 1 + args.warmup
     if args.dataset in QLIB_MARKETS and not args.prices:
         from traderules import qlib_data as qd
         root = args.qlib_dir or qd.DEFAULT_DIR
@@ -158,6 +165,7 @@ def main(argv=None):
         "delay": args.delay,
         "cost_bps": args.cost_bps,
         "seed": args.seed,
+        "warmup": args.warmup,
     }
     if members is not None:
         meta["universe"] = args.universe
@@ -185,7 +193,7 @@ def main(argv=None):
                 print(f"-- {rel.index[seg_start].date()} to {rel.index[-1].date()}: {rel.shape[1]} assets")
         res, fail = run_all(
             rel.values, algos, window=args.window, cost_bps=args.cost_bps, seed=args.seed,
-            verbose=not args.quiet, delay=args.delay, start=seg_start,
+            verbose=not args.quiet, delay=args.delay, start=seg_start, warmup=args.warmup,
             members=None if mem is None else mem.values, traded=None if trd is None else trd.values)
         seg_results.append(res)
         failures.update(fail)
@@ -203,9 +211,26 @@ def main(argv=None):
         pv = np.concatenate([[1.0], np.cumprod(bench.values[start:])])
         benchmark = (args.benchmark, pv, performance_metrics(pv))
 
+    split = None
+    if args.split:
+        k = int(curve_dates.searchsorted(pd.Timestamp(args.split))) - 1
+        if not 1 <= k < len(curve_dates) - 2:
+            print(f"--split {args.split} is not inside the backtest period")
+            return 1
+        split = split_table(results, k, benchmark)
+        meta["split"] = {"in_sample": [meta["start"], str(curve_dates[k].date())],
+                         "out_of_sample": [str(curve_dates[k + 1].date()), meta["end"]],
+                         "selected_by_in_sample_sharpe": split.attrs["selected"]}
+
     out_dir = args.out or os.path.join(REPO_ROOT, "results", name)
-    table = save_report(results, failures, out_dir, name, meta, dates=curve_dates, benchmark=benchmark)
+    table = save_report(results, failures, out_dir, name, meta, dates=curve_dates, benchmark=benchmark,
+                        split=split)
     print("\n" + format_table(table))
+    if split is not None:
+        ins, oos = meta["split"]["in_sample"], meta["split"]["out_of_sample"]
+        print(f"\nIn-sample {ins[0]} to {ins[1]}  |  out-of-sample {oos[0]} to {oos[1]}")
+        print(format_split_table(split))
+        print(f"Selected by in-sample Sharpe (tradable rules only): {split.attrs['selected']}")
     if failures:
         print("\nFailed: " + "; ".join(f"{k} ({v})" for k, v in failures.items()))
     print(f"\nWrote table, JSON, wealth curves and plots to {os.path.relpath(out_dir)}/")

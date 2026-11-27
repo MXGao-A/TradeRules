@@ -19,7 +19,6 @@ exit dates.
 """
 from __future__ import annotations
 
-import io
 import os
 import urllib.request
 import zipfile
@@ -48,28 +47,42 @@ class QlibPanel:
 
 
 def download(target: str = DEFAULT_DIR, url: str = DATA_URL) -> str:
-    """Download and unpack the dataset unless ``target`` already holds it."""
+    """Download and unpack the dataset unless ``target`` already holds it.
+
+    The archive is streamed to a temporary file next to ``target`` (not held
+    in memory) and removed after unpacking.
+    """
+    import shutil
+    import tempfile
+
     target = os.path.expanduser(target)
     if os.path.exists(os.path.join(target, "calendars", "day.txt")):
         print(f"dataset already present in {target}")
         return target
     os.makedirs(target, exist_ok=True)
     print(f"downloading {url} (about 200 MB) ...")
-    with urllib.request.urlopen(url) as r:
-        blob = r.read()
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        names = z.namelist()
-        # the archive may wrap everything in one top-level folder
-        prefix = os.path.commonprefix(names)
-        prefix = prefix[:prefix.rfind("/") + 1] if "calendars/day.txt" not in names else ""
-        for name in names:
-            rel = name[len(prefix):]
-            if not rel or name.endswith("/"):
-                continue
-            dest = os.path.join(target, rel)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with z.open(name) as src, open(dest, "wb") as out:
-                out.write(src.read())
+    fd, tmp = tempfile.mkstemp(suffix=".zip", dir=os.path.dirname(os.path.abspath(target)))
+    try:
+        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(url) as r:
+            shutil.copyfileobj(r, out, length=1 << 20)
+        with zipfile.ZipFile(tmp) as z:
+            names = z.namelist()
+            # the archive may wrap everything in one top-level folder
+            marker = [n for n in names if n.endswith("calendars/day.txt")]
+            prefix = marker[0][:-len("calendars/day.txt")] if marker else ""
+            for name in names:
+                if not name.startswith(prefix) or name.endswith("/"):
+                    continue
+                rel = name[len(prefix):]
+                dest = os.path.abspath(os.path.join(target, rel))
+                if not dest.startswith(os.path.abspath(target) + os.sep):
+                    continue                        # ignore entries that would escape target
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with z.open(name) as src, open(dest, "wb") as out:
+                    shutil.copyfileobj(src, out)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
     print(f"unpacked into {target}")
     return target
 

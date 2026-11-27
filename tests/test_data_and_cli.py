@@ -52,7 +52,7 @@ def test_bundled_panel_is_the_synthetic_one():
 
 def test_universes():
     assert len(UNIVERSES["DOW30"]) == 29
-    assert all(t.endswith((".SS", ".SZ")) for t in UNIVERSES["CSI300"])
+    assert set(UNIVERSES) == {"DOW30", "NASDAQ100"}     # A-share universes come from the Qlib data
     for tickers in UNIVERSES.values():
         assert len(tickers) == len(set(tickers))
 
@@ -74,9 +74,10 @@ def test_cli_offline_run(tmp_path):
         assert os.path.getsize(tmp_path / f) > 0
     detail = json.loads((tmp_path / "detailed_results_synthetic.json").read_text())
     assert detail["run"]["cost_bps"] == 5 and detail["run"]["n_assets"] == 30
-    assert detail["run"]["n_trading_periods"] == 746 and detail["failed"] == {}
+    # 757 prices -> 756 relatives; window 10 + delay 1 leave 745 traded periods
+    assert detail["run"]["n_trading_periods"] == 745 and detail["failed"] == {}
     curves = pd.read_csv(tmp_path / "portfolio_values_synthetic.csv", index_col=0)
-    assert curves.shape == (747, 4) and (curves.iloc[0] == 1.0).all()
+    assert curves.shape == (746, 4) and (curves.iloc[0] == 1.0).all()
     table = pd.read_csv(tmp_path / "algorithm_performance_synthetic.csv")
     row = table.set_index("Algorithm").loc["CRP"]
     assert row["Total Return"] == pytest.approx(curves["CRP"].iloc[-1] - 1, abs=1e-5)

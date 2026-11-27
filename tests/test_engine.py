@@ -108,7 +108,7 @@ def test_mean_reversion_rules_find_a_planted_signal():
 
 
 def test_previously_degenerate_rules_are_not_equal_weight():
-    """SP, CWMR_VAR and MinVar used to coincide with CRP (see pgportfolio/README.md)."""
+    """SP, CWMR_VAR and MinVar used to coincide with CRP (README, "Bugs fixed")."""
     rel = panel(n_assets=5, n_days=300, seed=3)
     results, failures = run_all(rel, ["CRP", "SP", "CWMR_VAR", "CWMR_STD", "RMR", "MinVar"], verbose=False)
     assert not failures
@@ -156,3 +156,44 @@ def test_run_all_reports_failures(monkeypatch):
     results, failures = run_all(panel(n_days=30), ["CRP", "BROKEN"], verbose=False)
     assert list(results) == ["CRP"]
     assert "boom" in failures["BROKEN"]
+
+
+@pytest.mark.parametrize("delay", [0, 1, 2])
+def test_ubah_never_rebalances_whatever_the_delay(delay):
+    """Regression: with delay >= 1 UBAH used to rebalance every day to weights
+    that had drifted with stale prices."""
+    rel = panel(n_days=120)
+    res = run_backtest(UBAH(), rel, delay=delay, cost_bps=10)
+    assert res.turnover[0] == pytest.approx(1.0)
+    assert np.allclose(res.turnover[1:], 0.0, atol=1e-12)
+    start = 10 + delay
+    gross = np.prod(rel[start:], axis=0).mean()       # equal money in each asset, untouched
+    assert res.portfolio_values[-1] == pytest.approx(gross * (1 - 1e-3))
+
+
+def test_delay_shifts_the_decision_sequence():
+    """With delay d the rule sees exactly the inputs it would see with delay 0,
+    d periods later."""
+    rel = panel(n_days=80)
+    from pgportfolio.tdagent.algorithms.olmar import OLMAR
+    a = run_backtest(OLMAR(window=5, eps=10), rel, delay=0, start=12)
+    b = run_backtest(OLMAR(window=5, eps=10), rel, delay=1, start=13)
+    # a.weights[i] is held over period 12+i, b.weights[i] over 13+i, from the same inputs
+    assert np.allclose(a.weights[:-1], b.weights)
+
+
+def test_anticor_moves_wealth_from_winner_to_correlated_loser():
+    """Hand-made example for one Anticor_w step: asset 0 beat asset 1 in the
+    recent window and its earlier window is positively correlated with asset
+    1's recent window, so weight flows 0 -> 1 and never to the asset itself."""
+    from pgportfolio.tdagent.algorithms.anticor1 import anticor_update
+    w = 3
+    lx1 = np.array([[0.01, 0.00], [0.03, 0.00], [0.02, 0.00]])     # asset 0, earlier window
+    lx2 = np.array([[0.05, -0.02], [0.06, 0.00], [0.07, -0.01]])   # asset 0 beats asset 1 recently
+    data = np.exp(np.vstack([lx1, lx2]))
+    b = anticor_update(data, np.array([0.5, 0.5]), w)
+    assert b[1] > 0.5 and b.sum() == pytest.approx(1.0)
+    # equal recent means: no claim either way (a self-claim used to be counted too)
+    flat = np.exp(np.vstack([lx1, np.array([[0.01, 0.02], [0.02, 0.01], [0.0, 0.0]])]))
+    flat[3:, 1] = flat[3:, 0]
+    assert np.allclose(anticor_update(flat, np.array([0.5, 0.5]), w), [0.5, 0.5])
