@@ -1,0 +1,244 @@
+{
+  "run": {
+    "label": "CSI100 members at the start of each year",
+    "source": "qlib:csi100",
+    "start": "2010-01-04",
+    "end": "2020-09-25",
+    "n_assets": 211,
+    "n_trading_periods": 2564,
+    "window": 10,
+    "delay": 0,
+    "cost_bps": 0.0,
+    "seed": 0,
+    "warmup": 250,
+    "universe": "yearly",
+    "benchmark": "SH000300",
+    "segments": [
+      {
+        "start": "2010-01-04",
+        "end": "2010-12-31",
+        "n_assets": 103,
+        "avg_members": 103.0
+      },
+      {
+        "start": "2011-01-04",
+        "end": "2011-12-30",
+        "n_assets": 101,
+        "avg_members": 101.0
+      },
+      {
+        "start": "2012-01-04",
+        "end": "2012-12-31",
+        "n_assets": 101,
+        "avg_members": 101.0
+      },
+      {
+        "start": "2013-01-04",
+        "end": "2013-12-31",
+        "n_assets": 101,
+        "avg_members": 101.0
+      },
+      {
+        "start": "2014-01-02",
+        "end": "2014-12-31",
+        "n_assets": 100,
+        "avg_members": 100.0
+      },
+      {
+        "start": "2015-01-05",
+        "end": "2015-12-31",
+        "n_assets": 100,
+        "avg_members": 100.0
+      },
+      {
+        "start": "2016-01-04",
+        "end": "2016-12-30",
+        "n_assets": 100,
+        "avg_members": 100.0
+      },
+      {
+        "start": "2017-01-03",
+        "end": "2017-12-29",
+        "n_assets": 100,
+        "avg_members": 100.0
+      },
+      {
+        "start": "2018-01-02",
+        "end": "2018-12-28",
+        "n_assets": 100,
+        "avg_members": 100.0
+      },
+      {
+        "start": "2019-01-02",
+        "end": "2019-12-31",
+        "n_assets": 100,
+        "avg_members": 100.0
+      },
+      {
+        "start": "2020-01-02",
+        "end": "2020-09-25",
+        "n_assets": 100,
+        "avg_members": 100.0
+      }
+    ],
+    "split": {
+      "in_sample": [
+        "2010-01-04",
+        "2015-12-31"
+      ],
+      "out_of_sample": [
+        "2016-01-04",
+        "2020-09-25"
+      ],
+      "selected_by_in_sample_sharpe": "CRP"
+    }
+  },
+  "failed": {},
+  "metrics": {
+    "CRP": {
+      "total_return": 0.356801288474506,
+      "annualized_return": 0.030443579924649855,
+      "annualized_volatility": 0.23337861911173632,
+      "sharpe_ratio": 0.2457822372418687,
+      "max_drawdown": 0.4460179611144671,
+      "calmar_ratio": 0.06825639902164554,
+      "avg_turnover": 0.015605829605815306
+    },
+    "UBAH": {
+      "total_return": 0.4320164596820466,
+      "annualized_return": 0.035922303314654735,
+      "annualized_volatility": 0.23679081408545127,
+      "sharpe_ratio": 0.26809460422005593,
+      "max_drawdown": 0.4828567288683664,
+      "calmar_ratio": 0.0743953665072516,
+      "avg_turnover": 0.004290171606864387
+    },
+    "OLMAR": {
+      "total_return": -0.9965109414180252,
+      "annualized_return": -0.426560364702684,
+      "annualized_volatility": 0.45719463100687774,
+      "sharpe_ratio": -0.9843642459925277,
+      "max_drawdown": 0.9975597257993734,
+      "calmar_ratio": -0.42760383531008017,
+      "avg_turnover": 1.1756264517944863
+    },
+    "PAMR": {
+      "total_return": -0.9998964068586748,
+      "annualized_return": -0.5941448457259485,
+      "annualized_volatility": 0.3791993756115281,
+      "sharpe_ratio": -2.1811090057043105,
+      "max_drawdown": 0.9999126378754825,
+      "calmar_ratio": -0.5941967560169356,
+      "avg_turnover": 1.384369219567078
+    },
+    "RMR": {
+      "total_return": -0.996509745410302,
+      "annualized_return": -0.4265410481848311,
+      "annualized_volatility": 0.4464381289629675,
+      "sharpe_ratio": -1.018725883151784,
+      "max_drawdown": 0.9975183820921092,
+      "calmar_ratio": -0.4276021934455389,
+      "avg_turnover": 1.1581518582529682
+    },
+    "ANTICOR1": {
+      "total_return": -0.9016687600817581,
+      "annualized_return": -0.20384475223396548,
+      "annualized_volatility": 0.2957853540463444,
+      "sharpe_ratio": -0.6209425505363872,
+      "max_drawdown": 0.9367127173645512,
+      "calmar_ratio": -0.21761715033343876,
+      "avg_turnover": 0.8624531115751137
+    }
+  },
+  "fallback_periods": {
+    "CRP": 0,
+    "UBAH": 0,
+    "OLMAR": 41,
+    "PAMR": 1,
+    "RMR": 33,
+    "ANTICOR1": 0
+  },
+  "benchmark": {
+    "name": "SH000300",
+    "metrics": {
+      "total_return": 0.27808412465540844,
+      "annualized_return": 0.024408281506408613,
+      "annualized_volatility": 0.23226565405236066,
+      "sharpe_ratio": 0.2205758188882982,
+      "max_drawdown": 0.45440536064425974,
+      "calmar_ratio": 0.053714774561203125
+    }
+  },
+  "in_vs_out_of_sample": {
+    "CRP": {
+      "IS Ann. Return": 0.022145036862343037,
+      "IS Sharpe": 0.21472397815246236,
+      "IS Max DD": 0.43399850196591516,
+      "IS Turnover/day": 0.01611603616452603,
+      "OOS Ann. Return": 0.040954133147891536,
+      "OOS Sharpe": 0.30358998227915385,
+      "OOS Max DD": 0.29669873771790733,
+      "OOS Turnover/day": 0.014965491207151993
+    },
+    "UBAH": {
+      "IS Ann. Return": 0.014661572467336459,
+      "IS Sharpe": 0.187312160160454,
+      "IS Max DD": 0.4181684336043606,
+      "IS Turnover/day": 0.004204625087596467,
+      "OOS Ann. Return": 0.06323726922143491,
+      "OOS Sharpe": 0.40738375736598303,
+      "OOS Max DD": 0.30801002911570263,
+      "OOS Turnover/day": 0.004397537379067835
+    },
+    "SH000300 (index)": {
+      "IS Ann. Return": 0.00753721118787376,
+      "IS Sharpe": 0.15812299368806,
+      "IS Max DD": 0.4215349942144071,
+      "IS Turnover/day": 0.0,
+      "OOS Ann. Return": 0.04598278125282973,
+      "OOS Sharpe": 0.326766360025091,
+      "OOS Max DD": 0.3246208879420195,
+      "OOS Turnover/day": 0.0
+    },
+    "ANTICOR1": {
+      "IS Ann. Return": -0.1337371867225453,
+      "IS Sharpe": -0.3085873635333071,
+      "IS Max DD": 0.6590910943484337,
+      "IS Turnover/day": 0.8842501415089956,
+      "OOS Ann. Return": -0.28386067864465925,
+      "OOS Sharpe": -1.0590072738312846,
+      "OOS Max DD": 0.8294957381356913,
+      "OOS Turnover/day": 0.8350965929157914
+    },
+    "RMR": {
+      "IS Ann. Return": -0.37956276008925804,
+      "IS Sharpe": -0.841000972085606,
+      "IS Max DD": 0.9392024837287093,
+      "IS Turnover/day": 1.1811135245032116,
+      "OOS Ann. Return": -0.4805006562210341,
+      "OOS Sharpe": -1.2425026081295405,
+      "OOS Max DD": 0.9616168367266998,
+      "OOS Turnover/day": 1.1293336544366992
+    },
+    "OLMAR": {
+      "IS Ann. Return": -0.3956831118599341,
+      "IS Sharpe": -0.8801506969790147,
+      "IS Max DD": 0.9444880462965224,
+      "IS Turnover/day": 1.2028883198411393,
+      "OOS Ann. Return": -0.4630903118370747,
+      "OOS Sharpe": -1.1127694769623533,
+      "OOS Max DD": 0.9561886312066183,
+      "OOS Turnover/day": 1.1414112488898487
+    },
+    "PAMR": {
+      "IS Ann. Return": -0.5879698917642353,
+      "IS Sharpe": -2.193074087128948,
+      "IS Max DD": 0.994076158775443,
+      "IS Turnover/day": 1.4139287684978552,
+      "OOS Ann. Return": -0.6017639760297204,
+      "OOS Sharpe": -2.166972361216236,
+      "OOS Max DD": 0.9864248961920036,
+      "OOS Turnover/day": 1.3472702957990754
+    }
+  }
+}
